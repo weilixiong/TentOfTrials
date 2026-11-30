@@ -1,0 +1,8 @@
+2024-01-15 08:30:00 INFO [auth] User login successful for u12345
+2024-01-15 08:30:05 ERROR [auth] Token validation failed: expired token
+2024-01-15 08:31:00 WARNING [api-gateway] Rate limit approaching for client 10.0.0.5
+2024-01-15 08:32:00 CRITICAL [db] Connection pool exhausted, 50/50 in use
+2024-01-15 08:33:00 DEBUG [scheduler] Job queue depth: 142
+2024-01-15 08:34:00 INFO [cache] Cache hit ratio: 0.94 over 5m window
+this is a malformed line with no timestamp or level
+2024-01-15 08:35:00 ERROR [payments] Transaction TX-99887 timed out after 30000ms

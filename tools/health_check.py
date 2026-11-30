@@ -150,6 +150,7 @@ def check_disk_usage(path: str = "/") -> Tuple[str, str, float]:
 
 
 def check_memory_usage() -> Tuple[str, str, float]:
+    # Linux: use /proc/meminfo for accurate MemAvailable
     try:
         with open("/proc/meminfo") as f:
             meminfo = {}
@@ -174,11 +175,44 @@ def check_memory_usage() -> Tuple[str, str, float]:
             return "WARNING", f"{pct:.1f}% used", pct
         else:
             return "CRITICAL", f"{pct:.1f}% used", pct
+    except (FileNotFoundError, PermissionError):
+        pass
     except Exception as e:
         return "WARNING", f"Cannot check: {e}", 0
 
+    # Non-Linux fallback: use os.sysconf and resource module
+    try:
+        import resource
+        total = 0
+        if hasattr(os, "sysconf") and "SC_PAGE_SIZE" in os.sysconf_names and "SC_PHYS_PAGES" in os.sysconf_names:
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            phys_pages = os.sysconf("SC_PHYS_PAGES")
+            total = page_size * phys_pages
+
+        used = 0
+        if hasattr(resource, "getrusage"):
+            usage = resource.getrusage(resource.RUSAGE_SELF)
+            if sys.platform == "darwin":
+                used = usage.ru_maxrss
+            else:
+                used = usage.ru_maxrss * 1024
+
+        if total > 0:
+            pct = (used / total) * 100
+            if pct < MEMORY_THRESHOLD_WARNING:
+                return "OK", f"{pct:.1f}% used (fallback: RSS {used // (1024**2)}MB / total {total // (1024**3)}GB)", pct
+            elif pct < MEMORY_THRESHOLD_CRITICAL:
+                return "WARNING", f"{pct:.1f}% used (fallback)", pct
+            else:
+                return "CRITICAL", f"{pct:.1f}% used (fallback)", pct
+        else:
+            return "WARNING", "Memory check: total memory unknown (non-Linux fallback)", 0
+    except Exception as e:
+        return "WARNING", f"Memory check fallback failed: {e}", 0
+
 
 def check_load_average() -> Tuple[str, str, float]:
+    # Linux: use /proc/loadavg
     try:
         with open("/proc/loadavg") as f:
             parts = f.read().strip().split()
@@ -192,8 +226,28 @@ def check_load_average() -> Tuple[str, str, float]:
                 return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
             else:
                 return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+    except (FileNotFoundError, PermissionError):
+        pass
     except Exception as e:
         return "WARNING", f"Cannot check: {e}", 0
+
+    # Non-Linux fallback: use os.getloadavg() (available on Unix)
+    try:
+        load1, load5, load15 = os.getloadavg()
+        load = load1
+        cpu_count = os.cpu_count() or 1
+        load_pct = (load / cpu_count) * 100
+
+        if load_pct < 70:
+            return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores, fallback)", load
+        elif load_pct < 90:
+            return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores, fallback)", load
+        else:
+            return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores, fallback)", load
+    except (OSError, AttributeError):
+        return "WARNING", "Load check: os.getloadavg() not available on this platform", 0
+    except Exception as e:
+        return "WARNING", f"Load check fallback failed: {e}", 0
 
 
 # ---------------------------------------------------------------------------

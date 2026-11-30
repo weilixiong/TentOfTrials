@@ -1,0 +1,7 @@
+192.168.1.100 - alice [15/Jan/2024:08:30:00 +0000] "GET /api/v1/users HTTP/1.1" 200 1234 "https://example.com/dashboard" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+10.0.0.5 - - [15/Jan/2024:08:30:05 +0000] "POST /api/v1/login HTTP/1.1" 401 89 "-" "curl/8.0.1"
+172.16.0.1 - bob [15/Jan/2024:08:31:00 +0000] "GET /api/v1/orders/12345 HTTP/1.1" 500 234 "https://example.com/orders" "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+192.168.1.200 - - [15/Jan/2024:08:32:00 +0000] "GET /static/app.js HTTP/1.1" 304 0 "https://example.com/" "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+10.0.0.99 - carol [15/Jan/2024:08:33:00 +0000] "PUT /api/v1/profile HTTP/1.1" 200 567 "https://example.com/settings" "Mozilla/5.0 (X11; Ubuntu; Linux x86_64)"
+this is not a valid nginx log line
+192.168.1.100 - alice [15/Jan/2024:08:34:00 +0000] "DELETE /api/v1/sessions/abc123 HTTP/1.1" 204 0 "-" "Mozilla/5.0 (X11; Linux x86_64)"

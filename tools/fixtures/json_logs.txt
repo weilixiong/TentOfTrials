@@ -1,0 +1,8 @@
+{"timestamp": "2024-01-15T08:30:00Z", "level": "INFO", "service": "auth", "message": "User login successful", "user_id": "u12345"}
+{"timestamp": "2024-01-15T08:30:05Z", "level": "ERROR", "service": "auth", "message": "Token validation failed", "user_id": "u12345", "error_code": "AUTH_002"}
+{"timestamp": "2024-01-15T08:31:00Z", "level": "WARN", "service": "api-gateway", "message": "Rate limit approaching for client 10.0.0.5", "remaining": 5}
+{"time": "2024-01-15T08:32:00Z", "severity": "CRITICAL", "logger": "db", "msg": "Connection pool exhausted", "pool_size": 50}
+{"@timestamp": "2024-01-15T08:33:00Z", "lvl": "DEBUG", "app": "scheduler", "event": "Job queue depth: 142"}
+{"timestamp": "2024-01-15T08:34:00Z", "level": "INFO", "service": "cache", "message": "Cache hit ratio: 0.94", "window": "5m"}
+not valid json at all
+{"timestamp": "2024-01-15T08:35:00Z", "level": "ERROR", "service": "payments", "message": "Transaction timeout", "tx_id": "TX-99887", "timeout_ms": 30000}
