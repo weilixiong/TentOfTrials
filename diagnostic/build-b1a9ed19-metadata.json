@@ -1,0 +1,75 @@
+{
+  "generated_at": "2026-12-06T12:18:07.702495+00:00",
+  "commit": "b1a9ed19",
+  "diagnostic_logd": "diagnostic/build-b1a9ed19.logd",
+  "chunked": false,
+  "chunk_size_bytes": null,
+  "password": "f6e67c234d793c782c93",
+  "decrypt_command": "encryptly unpack diagnostic/build-b1a9ed19.logd <outdir> --password f6e67c234d793c782c93",
+  "total_modules": 10,
+  "passed": 3,
+  "failed": 7,
+  "modules": [
+    {
+      "name": "backend",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "frontend",
+      "status": "PASS",
+      "elapsed_seconds": 74.708,
+      "artifact": "/home/hatch/workspace/bounties/TentOfTrials-1/repo/frontend/dist"
+    },
+    {
+      "name": "market",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "frailbox",
+      "status": "PASS",
+      "elapsed_seconds": 4.37,
+      "artifact": "/home/hatch/workspace/bounties/TentOfTrials-1/repo/frailbox/frailbox"
+    },
+    {
+      "name": "engine",
+      "status": "PASS",
+      "elapsed_seconds": 76.922,
+      "artifact": "/home/hatch/workspace/bounties/TentOfTrials-1/repo/frailbox/engine/build/trial-engine"
+    },
+    {
+      "name": "compliance",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "v2-market-stream",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "nfc-scanner",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "openapi-haskell",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    },
+    {
+      "name": "openapi-tools",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    }
+  ],
+  "pr_note": "Include this metadata and diagnostic/build-b1a9ed19.logd in your PR. Maintainers may ask you to remove these diagnostic artifacts before merging."
+}

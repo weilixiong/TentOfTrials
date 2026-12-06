@@ -149,7 +149,38 @@ def check_disk_usage(path: str = "/") -> Tuple[str, str, float]:
         return "WARNING", f"Cannot check: {e}", 0
 
 
+def _memory_result(total: int, available: int, detail_suffix: str = "") -> Tuple[str, str, float]:
+    used = total - available
+    pct = (used / total) * 100 if total > 0 else 0
+
+    if pct < MEMORY_THRESHOLD_WARNING:
+        return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB){detail_suffix}", pct
+    elif pct < MEMORY_THRESHOLD_CRITICAL:
+        return "WARNING", f"{pct:.1f}% used{detail_suffix}", pct
+    else:
+        return "CRITICAL", f"{pct:.1f}% used{detail_suffix}", pct
+
+
+def _memory_via_sysconf() -> Optional[Tuple[int, int]]:
+    """POSIX fallback (macOS/BSD, or Linux without /proc): total/available
+    bytes from os.sysconf page counts. Returns None when unavailable."""
+    try:
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        total = os.sysconf("SC_PHYS_PAGES") * page_size
+        try:
+            available = os.sysconf("SC_AVPHYS_PAGES") * page_size
+        except (ValueError, OSError, AttributeError):
+            available = total  # no free-page counter: report 0% used
+        if total > 0:
+            return total, available
+    except (ValueError, OSError, AttributeError):
+        pass
+    return None
+
+
 def check_memory_usage() -> Tuple[str, str, float]:
+    # Primary path (Linux): /proc/meminfo — behavior and output unchanged.
+    proc_error: Optional[Exception] = None
     try:
         with open("/proc/meminfo") as f:
             meminfo = {}
@@ -165,35 +196,48 @@ def check_memory_usage() -> Tuple[str, str, float]:
 
         total = meminfo.get("MemTotal", 0)
         available = meminfo.get("MemAvailable", 0)
-        used = total - available
-        pct = (used / total) * 100 if total > 0 else 0
-
-        if pct < MEMORY_THRESHOLD_WARNING:
-            return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB)", pct
-        elif pct < MEMORY_THRESHOLD_CRITICAL:
-            return "WARNING", f"{pct:.1f}% used", pct
-        else:
-            return "CRITICAL", f"{pct:.1f}% used", pct
+        if total > 0:
+            return _memory_result(total, available)
+        proc_error = ValueError("/proc/meminfo reported no MemTotal")
     except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+        proc_error = e
+
+    # Fallback (non-Linux / no /proc): sysconf page counts.
+    fallback = _memory_via_sysconf()
+    if fallback is not None:
+        total, available = fallback
+        return _memory_result(total, available, " (sysconf fallback)")
+
+    return "WARNING", f"Cannot check: {proc_error}", 0
+
+
+def _load_result(load: float, detail_suffix: str = "") -> Tuple[str, str, float]:
+    cpu_count = os.cpu_count() or 1
+    load_pct = (load / cpu_count) * 100
+
+    if load_pct < 70:
+        return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores){detail_suffix}", load
+    elif load_pct < 90:
+        return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores){detail_suffix}", load
+    else:
+        return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores){detail_suffix}", load
 
 
 def check_load_average() -> Tuple[str, str, float]:
+    # Primary path: /proc/loadavg where available — behavior unchanged.
+    proc_error: Optional[Exception] = None
     try:
         with open("/proc/loadavg") as f:
             parts = f.read().strip().split()
-            load = float(parts[0])
-            cpu_count = os.cpu_count() or 1
-            load_pct = (load / cpu_count) * 100
-
-            if load_pct < 70:
-                return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            elif load_pct < 90:
-                return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            else:
-                return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+            return _load_result(float(parts[0]))
     except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+        proc_error = e
+
+    # Fallback: os.getloadavg() (POSIX, incl. macOS).
+    try:
+        return _load_result(os.getloadavg()[0], " (os.getloadavg fallback)")
+    except (OSError, AttributeError):
+        return "WARNING", f"Cannot check: {proc_error}", 0
 
 
 # ---------------------------------------------------------------------------
