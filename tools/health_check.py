@@ -33,6 +33,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -149,6 +150,71 @@ def check_disk_usage(path: str = "/") -> Tuple[str, str, float]:
         return "WARNING", f"Cannot check: {e}", 0
 
 
+def _fallback_memory_bytes() -> Tuple[int, int]:
+    """Best-effort physical memory stats when Linux procfs is unavailable.
+
+    Returns (total_bytes, available_bytes); never guesses missing usage as 0%.
+    """
+    if sys.platform == "win32":
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        info = MEMORYSTATUSEX()
+        info.dwLength = ctypes.sizeof(info)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(info)):
+            return int(info.ullTotalPhys), int(info.ullAvailPhys)
+        raise OSError("Windows physical-memory query failed")
+
+    if sys.platform == "darwin":
+        # macOS exposes physical capacity and reusable VM pages through tools
+        # shipped with the OS; subprocess arguments are fixed and shell-free.
+        try:
+            total = int(subprocess.check_output(
+                ["sysctl", "-n", "hw.memsize"], text=True, timeout=3).strip())
+            vm = subprocess.check_output(["vm_stat"], text=True, timeout=3)
+            page_match = re.search(r"page size of\s+(\d+)\s+bytes", vm)
+            if total > 0 and page_match:
+                page_size = int(page_match.group(1))
+                pages = 0
+                for label in ("Pages free", "Pages inactive",
+                              "Pages speculative", "Pages purgeable"):
+                    match = re.search(r"^" + re.escape(label) +
+                                      r":\s*(\d+)\.", vm, re.MULTILINE)
+                    if match:
+                        pages += int(match.group(1))
+                if pages > 0:
+                    return total, min(total, pages * page_size)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+
+    # Many POSIX platforms expose total and available page counts with sysconf.
+    try:
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        total_pages = os.sysconf("SC_PHYS_PAGES")
+        available_pages = os.sysconf("SC_AVPHYS_PAGES")
+        if (isinstance(page_size, int) and isinstance(total_pages, int)
+                and isinstance(available_pages, int)
+                and page_size > 0 and total_pages > 0 and available_pages >= 0):
+            total = page_size * total_pages
+            available = min(total, page_size * available_pages)
+            return total, available
+    except (OSError, ValueError, AttributeError):
+        pass
+    raise OSError("Physical-memory usage is unavailable on this platform")
+
+
 def check_memory_usage() -> Tuple[str, str, float]:
     try:
         with open("/proc/meminfo") as f:
@@ -162,38 +228,46 @@ def check_memory_usage() -> Tuple[str, str, float]:
                         meminfo[key] = int(value) * 1024
                     except ValueError:
                         pass
-
         total = meminfo.get("MemTotal", 0)
-        available = meminfo.get("MemAvailable", 0)
-        used = total - available
-        pct = (used / total) * 100 if total > 0 else 0
+        available = meminfo.get("MemAvailable", -1)
+        if total <= 0 or not 0 <= available <= total:
+            raise ValueError("Invalid procfs memory values")
+    except (OSError, ValueError):
+        try:
+            total, available = _fallback_memory_bytes()
+            if total <= 0 or not 0 <= available <= total:
+                raise ValueError("Invalid physical memory values")
+        except (OSError, ValueError, AttributeError) as error:
+            return "WARNING", f"Cannot check: {error}", 0
 
-        if pct < MEMORY_THRESHOLD_WARNING:
-            return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB)", pct
-        elif pct < MEMORY_THRESHOLD_CRITICAL:
-            return "WARNING", f"{pct:.1f}% used", pct
-        else:
-            return "CRITICAL", f"{pct:.1f}% used", pct
-    except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+    used = total - available
+    pct = (used / total) * 100
+    if pct < MEMORY_THRESHOLD_WARNING:
+        return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB)", pct
+    elif pct < MEMORY_THRESHOLD_CRITICAL:
+        return "WARNING", f"{pct:.1f}% used", pct
+    else:
+        return "CRITICAL", f"{pct:.1f}% used", pct
 
 
 def check_load_average() -> Tuple[str, str, float]:
     try:
         with open("/proc/loadavg") as f:
-            parts = f.read().strip().split()
-            load = float(parts[0])
-            cpu_count = os.cpu_count() or 1
-            load_pct = (load / cpu_count) * 100
+            load = float(f.read().strip().split()[0])
+    except (OSError, ValueError, IndexError):
+        try:
+            load = os.getloadavg()[0]
+        except (OSError, AttributeError) as error:
+            return "WARNING", f"Cannot check: {error}", 0
 
-            if load_pct < 70:
-                return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            elif load_pct < 90:
-                return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            else:
-                return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-    except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+    cpu_count = os.cpu_count() or 1
+    load_pct = (load / cpu_count) * 100
+    if load_pct < 70:
+        return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+    elif load_pct < 90:
+        return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+    else:
+        return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
 
 
 # ---------------------------------------------------------------------------
