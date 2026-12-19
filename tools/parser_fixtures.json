@@ -1,0 +1,63 @@
+{
+  "provenance": "Hand-written representative log lines. Expected values were derived from each format's semantics (JSON field meanings, text log conventions, nginx combined log format) and epoch values computed independently with `date -u`. No fixture or expected value was produced by running the parsers under test.",
+  "json": [
+    {
+      "line": "{\"timestamp\": \"2026-12-15T07:30:00Z\", \"level\": \"INFO\", \"service\": \"api\", \"message\": \"request completed\", \"status\": 200, \"ms\": 41}",
+      "expect": {"format": "json", "timestamp": "2026-12-15T07:30:00Z", "level": "INFO", "service": "api", "message": "request completed", "fields_status": 200}
+    },
+    {
+      "line": "{\"time\": \"2026-12-15 07:31:12\", \"severity\": \"ERROR\", \"logger\": \"db\", \"msg\": \"connection timeout\", \"retries\": 3}",
+      "expect": {"format": "json", "timestamp": "2026-12-15 07:31:12", "level": "ERROR", "service": "db", "message": "connection timeout", "fields_retries": 3}
+    },
+    {
+      "line": "{\"@timestamp\": \"2026-12-15T07:32:05Z\", \"lvl\": \"warn\", \"app\": \"cache\", \"event\": \"eviction pressure high\"}",
+      "expect": {"format": "json", "timestamp": "2026-12-15T07:32:05Z", "level": "warn", "service": "cache", "message": "eviction pressure high"}
+    },
+    {
+      "line": "{\"level\": \"DEBUG\", \"message\": \"heartbeat\"}",
+      "expect": {"format": "json", "timestamp": null, "level": "DEBUG", "service": null, "message": "heartbeat"}
+    }
+  ],
+  "text": [
+    {
+      "line": "2026-12-15 07:30:00 [api] INFO request completed status=200 ms=41",
+      "expect": {"format": "text", "timestamp": 1797319800, "level": "info", "service": "api"}
+    },
+    {
+      "line": "2026-12-15T07:31:12Z [db] ERROR connection timeout retries=3",
+      "expect": {"format": "text", "timestamp": 1797319872, "level": "error", "service": "db"}
+    },
+    {
+      "line": "2026-12-15 07:32:05 WARNING cache eviction pressure high",
+      "expect": {"format": "text", "level": "warn", "service": null},
+      "note": "Unbracketed service names are not extracted by the current parser; fixture pins that contract so a future change is deliberate."
+    },
+    {
+      "line": "Dec 15 07:33:00 myhost cron[1234]: job finished",
+      "expect": {"format": "text", "level": "unknown"},
+      "note": "Syslog-style line: timestamp pattern exists; no level keyword present, so level must be unknown, not a guess."
+    }
+  ],
+  "nginx": [
+    {
+      "line": "127.0.0.1 - - [15/Dec/2026:07:30:00 -0500] \"GET /health HTTP/1.1\" 200 512 \"-\" \"curl/8.0\"",
+      "expect": {"format": "nginx", "timestamp": 1797337800, "level": "info", "service": "nginx", "message": "GET /health HTTP/1.1", "status": 200, "remote_addr": "127.0.0.1", "remote_user": "-"}
+    },
+    {
+      "line": "10.0.0.4 - frank [15/Dec/2026:07:31:12 -0500] \"POST /login HTTP/1.1\" 401 128 \"https://example.test/\" \"Mozilla/5.0\"",
+      "expect": {"format": "nginx", "level": "warn", "status": 401, "remote_user": "frank", "referer": "https://example.test/"},
+      "note": "Combined format fields are addr, ident, user: remote_user must be the third field (frank), not the ident dash."
+    },
+    {
+      "line": "192.168.1.20 - - [15/Dec/2026:07:32:05 -0500] \"GET /api/data HTTP/1.1\" 503 0 \"-\" \"Wget/1.21\"",
+      "expect": {"format": "nginx", "level": "error", "status": 503}
+    }
+  ],
+  "malformed": [
+    {"line": "{\"timestamp\": \"2026-12-15T07:33:00Z\", \"level\": \"INFO\", \"service\": \"api\", \"message\": \"truncated", "expect": {"json": null}},
+    {"line": "[1, 2, 3]", "expect": {"json": null}, "note": "Valid JSON but not an object: JSON parser must decline, not crash."},
+    {"line": "%%%% not a log line at all %%%%", "expect": {"text_timestamp": null, "text_level": "unknown"}},
+    {"line": "", "expect": {"all_null": true}},
+    {"line": "127.0.0.1 - - [15/Dec/2026:07:30:00 -0500] \"GET /x HTTP/1.1\" abc 12 \"-\" \"curl/8.0\"", "expect": {"nginx": null}, "note": "Non-numeric status: nginx parser must decline."}
+  ]
+}

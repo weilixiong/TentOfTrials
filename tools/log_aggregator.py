@@ -187,7 +187,7 @@ class NginxLogParser(LogParser):
             'message': match.group(5),
             'fields': {
                 'remote_addr': match.group(1),
-                'remote_user': match.group(2),
+                'remote_user': match.group(3),  # combined format: addr, ident, user,
                 'request': match.group(5),
                 'status': status_code,
                 'body_bytes': match.group(7),
