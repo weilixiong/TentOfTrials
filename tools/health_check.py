@@ -33,6 +33,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -149,10 +150,26 @@ def check_disk_usage(path: str = "/") -> Tuple[str, str, float]:
         return "WARNING", f"Cannot check: {e}", 0
 
 
-def check_memory_usage() -> Tuple[str, str, float]:
+def _memory_status(total: int, available: int) -> Tuple[str, str, float]:
+    """Convert memory byte counts into the existing (status, detail, pct) shape."""
+    if total <= 0:
+        return "WARNING", "Cannot determine total memory", 0.0
+    available = max(0, min(available, total))
+    used = total - available
+    pct = (used / total) * 100
+
+    if pct < MEMORY_THRESHOLD_WARNING:
+        return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB)", pct
+    if pct < MEMORY_THRESHOLD_CRITICAL:
+        return "WARNING", f"{pct:.1f}% used", pct
+    return "CRITICAL", f"{pct:.1f}% used", pct
+
+
+def _memory_from_proc() -> Optional[Tuple[int, int]]:
+    """Read Linux /proc/meminfo; return None when the file is unavailable."""
     try:
         with open("/proc/meminfo") as f:
-            meminfo = {}
+            meminfo: Dict[str, int] = {}
             for line in f:
                 parts = line.split(":")
                 if len(parts) == 2:
@@ -162,20 +179,122 @@ def check_memory_usage() -> Tuple[str, str, float]:
                         meminfo[key] = int(value) * 1024
                     except ValueError:
                         pass
-
         total = meminfo.get("MemTotal", 0)
-        available = meminfo.get("MemAvailable", 0)
-        used = total - available
-        pct = (used / total) * 100 if total > 0 else 0
+        if total <= 0:
+            return None
+        available = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+        return total, available
+    except (OSError, ValueError):
+        return None
 
-        if pct < MEMORY_THRESHOLD_WARNING:
-            return "OK", f"{pct:.1f}% used ({used // (1024**3)}GB/{total // (1024**3)}GB)", pct
-        elif pct < MEMORY_THRESHOLD_CRITICAL:
-            return "WARNING", f"{pct:.1f}% used", pct
-        else:
-            return "CRITICAL", f"{pct:.1f}% used", pct
-    except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+
+def _memory_from_sysconf() -> Optional[Tuple[int, int]]:
+    """Use POSIX sysconf page counts on Unix-like systems without /proc."""
+    try:
+        page_size = int(os.sysconf("SC_PAGE_SIZE"))
+        total = page_size * int(os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, ValueError, OSError):
+        return None
+    if total <= 0:
+        return None
+    try:
+        available = page_size * int(os.sysconf("SC_AVPHYS_PAGES"))
+    except (AttributeError, ValueError, OSError):
+        available = total
+    return total, available
+
+
+def _memory_from_windows() -> Optional[Tuple[int, int]]:
+    """Use GlobalMemoryStatusEx through ctypes on Windows."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        total = int(status.ullTotalPhys)
+        if total <= 0:
+            return None
+        return total, int(status.ullAvailPhys)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def _memory_from_macos() -> Optional[Tuple[int, int]]:
+    """Use sysctl/vm_stat on macOS when sysconf page counts are unavailable."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        total = int(subprocess.check_output(
+            ["sysctl", "-n", "hw.memsize"], text=True, timeout=5
+        ).strip())
+        vm_stat = subprocess.check_output(["vm_stat"], text=True, timeout=5)
+        page_size = 4096
+        match = re.search(r"page size of (\d+) bytes", vm_stat)
+        if match:
+            page_size = int(match.group(1))
+        pages: Dict[str, int] = {}
+        for line in vm_stat.splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            value = value.strip().rstrip(".")
+            if value.isdigit():
+                pages[key.strip()] = int(value)
+        available = sum(
+            pages.get(name, 0)
+            for name in ("Pages free", "Pages inactive", "Pages speculative")
+        ) * page_size
+        if total > 0:
+            return total, min(available, total)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def check_memory_usage() -> Tuple[str, str, float]:
+    # Keep /proc/meminfo as the primary Linux path, then fall back to
+    # standard-library platform APIs when /proc is unavailable.
+    for source in (
+        _memory_from_proc,
+        _memory_from_windows,
+        _memory_from_sysconf,
+        _memory_from_macos,
+    ):
+        try:
+            stats = source()
+        except Exception:
+            stats = None
+        if stats is not None:
+            return _memory_status(*stats)
+    return "WARNING", "Cannot check: memory information unavailable on this platform", 0.0
+
+
+def _load_status(load: float) -> Tuple[str, str, float]:
+    cpu_count = os.cpu_count() or 1
+    load_pct = (load / cpu_count) * 100
+
+    if load_pct < 70:
+        return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+    if load_pct < 90:
+        return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
+    return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
 
 
 def check_load_average() -> Tuple[str, str, float]:
@@ -183,17 +302,19 @@ def check_load_average() -> Tuple[str, str, float]:
         with open("/proc/loadavg") as f:
             parts = f.read().strip().split()
             load = float(parts[0])
-            cpu_count = os.cpu_count() or 1
-            load_pct = (load / cpu_count) * 100
+        return _load_status(load)
+    except (OSError, ValueError, IndexError):
+        pass
 
-            if load_pct < 70:
-                return "OK", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            elif load_pct < 90:
-                return "WARNING", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-            else:
-                return "CRITICAL", f"Load: {load} ({load_pct:.0f}% of {cpu_count} cores)", load
-    except Exception as e:
-        return "WARNING", f"Cannot check: {e}", 0
+    try:
+        getloadavg = getattr(os, "getloadavg", None)
+        if getloadavg is not None:
+            load = float(getloadavg()[0])
+            return _load_status(load)
+    except (OSError, AttributeError, ValueError, IndexError, TypeError):
+        pass
+
+    return "WARNING", "Load average is not available on this platform", 0.0
 
 
 # ---------------------------------------------------------------------------

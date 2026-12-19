@@ -1,0 +1,21 @@
+{
+  "generated_at": "2026-12-19T13:08:58.435767+00:00",
+  "commit": "406e97eb",
+  "diagnostic_logd": "diagnostic/build-406e97eb.logd",
+  "chunked": false,
+  "chunk_size_bytes": null,
+  "password": "1685c19c4c679a30c9dc",
+  "decrypt_command": "encryptly unpack diagnostic/build-406e97eb.logd <outdir> --password 1685c19c4c679a30c9dc",
+  "total_modules": 1,
+  "passed": 1,
+  "failed": 0,
+  "modules": [
+    {
+      "name": "compliance",
+      "status": "PASS",
+      "elapsed_seconds": 2.552,
+      "artifact": "/home/runner/work/TentOfTrials-issue13/TentOfTrials-issue13/compliance/build"
+    }
+  ],
+  "pr_note": "Include this metadata and diagnostic/build-406e97eb.logd in your PR. Maintainers may ask you to remove these diagnostic artifacts before merging."
+}
