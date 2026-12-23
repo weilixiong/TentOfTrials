@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-23T12:38:18.170536+00:00",
+  "commit": "d9dddef1",
+  "diagnostic_logd": "diagnostic\\build-d9dddef1.logd",
+  "chunked": false,
+  "chunk_size_bytes": null,
+  "password": "2b99a142ac010c2f8327",
+  "decrypt_command": "encryptly unpack diagnostic\\build-d9dddef1.logd <outdir> --password 2b99a142ac010c2f8327",
+  "total_modules": 2,
+  "passed": 0,
+  "failed": 2,
+  "modules": [
+    {
+      "name": "backend",
+      "status": "FAIL",
+      "elapsed_seconds": 1.922,
+      "artifact": null
+    },
+    {
+      "name": "compliance",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    }
+  ],
+  "pr_note": "Include this metadata and diagnostic\\build-d9dddef1.logd in your PR. Maintainers may ask you to remove these diagnostic artifacts before merging."
+}
