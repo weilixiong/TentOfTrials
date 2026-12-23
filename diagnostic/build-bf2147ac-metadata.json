@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-23T12:23:30.353926+00:00",
+  "commit": "bf2147ac",
+  "diagnostic_logd": "diagnostic\\build-bf2147ac.logd",
+  "chunked": false,
+  "chunk_size_bytes": null,
+  "password": "ca4970884b8160a665c3",
+  "decrypt_command": "encryptly unpack diagnostic\\build-bf2147ac.logd <outdir> --password ca4970884b8160a665c3",
+  "total_modules": 2,
+  "passed": 0,
+  "failed": 2,
+  "modules": [
+    {
+      "name": "backend",
+      "status": "FAIL",
+      "elapsed_seconds": 1.892,
+      "artifact": null
+    },
+    {
+      "name": "compliance",
+      "status": "FAIL",
+      "elapsed_seconds": 0,
+      "artifact": null
+    }
+  ],
+  "pr_note": "Include this metadata and diagnostic\\build-bf2147ac.logd in your PR. Maintainers may ask you to remove these diagnostic artifacts before merging."
+}
